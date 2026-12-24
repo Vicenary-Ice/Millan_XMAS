@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#ece8e1">
+<title>Gift Dice</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@500;800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #ece8e1;
+    --die: #ffffff;
+    --pip: #1d1d1f;
+    --text: #1d1d1f;
+    --muted: #55524c;
+    --red: #c1121f;
+    --green: #157a3c;
+    --die-size: min(68vw, 40vh, 340px);
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body { height: 100%; margin: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: "Rubik", system-ui, -apple-system, "Segoe UI", sans-serif;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  main {
+    min-height: 100vh;
+    min-height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: clamp(28px, 5vh, 56px);
+    padding: max(24px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom));
+  }
+
+  /* ---------- Die ---------- */
+  .die {
+    width: var(--die-size);
+    height: var(--die-size);
+    position: relative;
+    padding: 0;
+    border: 0;
+    border-radius: 18%;
+    background: var(--die);
+    box-shadow:
+      inset 0 -6px 0 rgba(0, 0, 0, 0.06),
+      0 2px 3px rgba(0, 0, 0, 0.08),
+      0 14px 30px rgba(0, 0, 0, 0.14);
+    display: block;
+    cursor: pointer;
+    touch-action: manipulation;
+    flex-shrink: 0;
+  }
+
+  .face {
+    position: absolute;
+    inset: 15%;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    grid-template-rows: repeat(3, 1fr);
+    place-items: center;
+  }
+
+  .die:focus { outline: none; }
+  .die:focus-visible {
+    outline: 4px solid var(--pip);
+    outline-offset: 6px;
+  }
+
+  .pip {
+    display: block;
+    width: calc(var(--die-size) * 0.17);
+    height: calc(var(--die-size) * 0.17);
+    border-radius: 50%;
+    background: var(--pip);
+    box-shadow: inset 0 3px 4px rgba(0, 0, 0, 0.45);
+    opacity: 0;
+  }
+  .pip.on { opacity: 1; }
+
+  .die.rolling { animation: tumble 1000ms cubic-bezier(.25, .7, .35, 1) both; }
+  .die.landed  { animation: land 220ms ease-out; }
+
+  @keyframes tumble {
+    0%   { transform: translate(0, 0) rotate(0deg) scale(1); }
+    15%  { transform: translate(-6%, -10%) rotate(-110deg) scale(.9); }
+    35%  { transform: translate(5%, -4%) rotate(-250deg) scale(.94); }
+    55%  { transform: translate(-3%, -6%) rotate(-330deg) scale(.97); }
+    75%  { transform: translate(2%, -1%) rotate(-370deg) scale(1); }
+    100% { transform: translate(0, 0) rotate(-360deg) scale(1); }
+  }
+
+  @keyframes land {
+    0%   { transform: scale(1.06, .94); }
+    100% { transform: scale(1); }
+  }
+
+  /* ---------- Result ---------- */
+  .result {
+    width: 100%;
+    max-width: 900px;
+    min-height: 9.5em;
+    text-align: center;
+  }
+
+  .prompt {
+    margin: 0;
+    font-size: clamp(1.4rem, 5.5vw, 2.25rem);
+    font-weight: 500;
+    color: var(--muted);
+  }
+
+  .rule-name {
+    margin: 0 0 .35em;
+    font-size: clamp(2rem, 8.6vw, 4.5rem);
+    font-weight: 800;
+    line-height: 1.02;
+    letter-spacing: .01em;
+    text-transform: uppercase;
+    text-wrap: balance;
+  }
+  .rule-name.red   { color: var(--red); }
+  .rule-name.green { color: var(--green); }
+
+  .rule-desc {
+    margin: 0 auto;
+    max-width: 22em;
+    font-size: clamp(1.25rem, 5vw, 2.1rem);
+    font-weight: 500;
+    line-height: 1.25;
+    text-wrap: balance;
+  }
+
+  .pop { animation: pop 320ms cubic-bezier(.2, 1.4, .4, 1) both; }
+
+  @keyframes pop {
+    0%   { opacity: 0; transform: translateY(12px) scale(.9); }
+    100% { opacity: 1; transform: none; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .die.rolling, .die.landed, .pop { animation: none; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <button class="die" id="die" type="button" aria-label="Roll the die" aria-describedby="result">
+    <span class="face">
+      <span class="pip"></span><span class="pip"></span><span class="pip"></span>
+      <span class="pip"></span><span class="pip"></span><span class="pip"></span>
+      <span class="pip"></span><span class="pip"></span><span class="pip"></span>
+    </span>
+  </button>
+
+  <div class="result" id="result" aria-live="polite">
+    <p class="prompt">Tap the die to roll</p>
+  </div>
+</main>
+
+<script>
+  const RULES = {
+    1: ["Send Away (Left)",  "Everyone passes their gift to the left"],
+    2: ["Send Away (Right)", "Everyone passes their gift to the right"],
+    3: ["Hustle",            "Swap your gift with any player of your choice"],
+    4: ["Puppet Master",     "Choose two other players and make them swap gifts with each other"],
+    5: ["Snatch",            "Steal any gift from any player"],
+    6: ["Banished",          "Choose someone to put their gift back into the middle"],
+  };
+
+  // Pip cells in a 3x3 grid, numbered 0-8 left-to-right, top-to-bottom.
+  const FACES = {
+    1: [4],
+    2: [0, 8],
+    3: [0, 4, 8],
+    4: [0, 2, 6, 8],
+    5: [0, 2, 4, 6, 8],
+    6: [0, 2, 3, 5, 6, 8],
+  };
+
+  const die = document.getElementById("die");
+  const pips = die.querySelectorAll(".pip");
+  const result = document.getElementById("result");
+  let rolling = false;
+  let face = 5;
+
+  // Fair 1-6: rejection sampling on a random byte (252 = 6 * 42) avoids modulo bias.
+  function fairRoll() {
+    const buf = new Uint8Array(1);
+    do { crypto.getRandomValues(buf); } while (buf[0] >= 252);
+    return (buf[0] % 6) + 1;
+  }
+
+  function show(n) {
+    face = n;
+    const on = FACES[n];
+    pips.forEach((p, i) => p.classList.toggle("on", on.includes(i)));
+  }
+
+  function showRule(n) {
+    const [name, desc] = RULES[n];
+    result.innerHTML = "";
+    const wrap = document.createElement("div");
+    wrap.className = "pop";
+    const h = document.createElement("h1");
+    h.className = "rule-name " + (n % 2 ? "red" : "green");
+    h.textContent = name;
+    const p = document.createElement("p");
+    p.className = "rule-desc";
+    p.textContent = desc;
+    wrap.append(h, p);
+    result.append(wrap);
+  }
+
+  function roll() {
+    if (rolling) return;
+    rolling = true;
+    const final = fairRoll();
+
+    result.innerHTML = "";
+    die.classList.remove("landed");
+    void die.offsetWidth; // restart animation
+    die.classList.add("rolling");
+
+    // Flicker through faces, slowing down, landing at ~1000ms.
+    const times = [0, 60, 125, 195, 270, 355, 450, 560, 690, 840];
+    times.forEach(t => setTimeout(() => {
+      let n;
+      do { n = Math.floor(Math.random() * 6) + 1; } while (n === face);
+      show(n);
+    }, t));
+
+    setTimeout(() => {
+      show(final);
+      die.classList.remove("rolling");
+      die.classList.add("landed");
+      showRule(final);
+      rolling = false;
+    }, 1000);
+  }
+
+  die.addEventListener("click", roll);
+
+  document.addEventListener("keydown", e => {
+    if (e.key !== " " && e.key !== "Enter" && e.code !== "Space") return;
+    e.preventDefault();
+    if (!e.repeat) roll();
+  });
+
+  // Stop a focused button from firing a second roll when Space is released.
+  document.addEventListener("keyup", e => {
+    if (e.key === " " || e.code === "Space") e.preventDefault();
+  });
+
+  show(face);
+</script>
+</body>
+</html>
