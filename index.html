@@ -501,8 +501,8 @@ connect();
     const key = new THREE.DirectionalLight(0xfff0d8, 2.1);
     key.position.set(-6, 13, 7);
     key.castShadow = true;
-    key.shadow.mapSize.set(1024, 1024);
-    Object.assign(key.shadow.camera, { left: -8, right: 8, top: 8, bottom: -8, near: 1, far: 40 });
+    key.shadow.mapSize.set(2048, 2048);
+    Object.assign(key.shadow.camera, { left: -11, right: 11, top: 11, bottom: -11, near: 1, far: 48 });
     key.shadow.bias = -0.0004;
     key.shadow.normalBias = 0.03;
     scene.add(key);
@@ -653,64 +653,61 @@ connect();
     window.addEventListener('resize', layout);
 
     // ----- The throw: real rigid-body physics, worked out ahead of time, then played back -----
-    // Throws are tried (it takes a few milliseconds each) until one comes to rest with the
-    // wanted number on top and near the middle of the table. Nothing is faked on screen:
-    // what plays is that throw.
-    const STEP = 1 / 120, GRAVITY = 52;
+    // The die is thrown from the player's side of the table (the bottom of the screen) toward
+    // the far side, with a lot of forward spin, so it flips through the air, bounces and tumbles
+    // to a stop. Throws are tried (a few milliseconds each) until one comes to rest with the
+    // wanted number on top; that whole throw is then slid along the table so it ends in the
+    // middle. Nothing on screen is faked: what plays is that throw.
+    const STEP = 1 / 120, GRAVITY = 58, HAND = HALF + 1.4, WINDUP = 0.26;
     const rnd = (a, b) => a + Math.random() * (b - a);
 
-    function simulate(startPos, startQuat, aimX, aimZ) {
+    function simulate(startQuat) {
       const world = new CANNON.World({ gravity: new CANNON.Vec3(0, -GRAVITY, 0) });
       const felt = new CANNON.Material('felt');
-      world.addContactMaterial(new CANNON.ContactMaterial(felt, felt, { friction: 0.32, restitution: 0.42 }));
+      world.addContactMaterial(new CANNON.ContactMaterial(felt, felt, { friction: 0.3, restitution: 0.58 }));
       const ground = new CANNON.Body({ mass: 0, shape: new CANNON.Plane(), material: felt });
       ground.quaternion.setFromEuler(-Math.PI / 2, 0, 0);
       world.addBody(ground);
-      const body = new CANNON.Body({ mass: 1, shape: new CANNON.Box(new CANNON.Vec3(HALF, HALF, HALF)), material: felt, linearDamping: 0.03, angularDamping: 0.1 });
-      body.position.set(startPos.x, startPos.y, startPos.z);
+      const body = new CANNON.Body({ mass: 1, shape: new CANNON.Box(new CANNON.Vec3(HALF, HALF, HALF)), material: felt, linearDamping: 0.03, angularDamping: 0.04 });
+      body.position.set(0, HAND, 0);
       body.quaternion.set(startQuat.x, startQuat.y, startQuat.z, startQuat.w);
-      body.velocity.set((aimX - startPos.x) / 1.2 + rnd(-1.2, 1.2), rnd(15, 18.5), (aimZ - startPos.z) / 1.2 + rnd(-1.2, 1.2));
-      const spin = new THREE.Vector3(rnd(-1, 1), rnd(-0.4, 0.4), rnd(-1, 1)).normalize().multiplyScalar(rnd(10, 17));
-      body.angularVelocity.set(spin.x, spin.y, spin.z);
+      body.velocity.set(rnd(-1.5, 1.5), rnd(9, 12), -rnd(5, 7));
+      body.angularVelocity.set(-rnd(30, 42), rnd(-6, 6), rnd(-8, 8));   // mostly forward spin, with some wobble
       world.addBody(body);
 
       const frames = [];
       let calm = 0;
-      for (let i = 0; i < 6 / STEP; i++) {
+      for (let i = 0; i < 3.4 / STEP; i++) {
         world.step(STEP);
         const p = body.position, q = body.quaternion;
         frames.push(p.x, p.y, p.z, q.x, q.y, q.z, q.w);
         const quiet = body.velocity.lengthSquared() < 0.002 && body.angularVelocity.lengthSquared() < 0.002 && p.y < HALF + 0.02;
         calm = quiet ? calm + 1 : 0;
         if (calm > 18) {
-          const end = new THREE.Quaternion(q.x, q.y, q.z, q.w);
-          const top = upFace(end);
+          const top = upFace(new THREE.Quaternion(q.x, q.y, q.z, q.w));
           if (top.flatness < 0.999) return null;
           return { frames: frames, count: frames.length / 7, value: top.value, x: p.x, z: p.z };
         }
       }
-      return null;
+      return null;   // still moving after 3.4 seconds: too long a roll
     }
 
     function findThrow(n) {
-      const aimX = rnd(-0.25, 0.25), aimZ = rnd(-0.2, 0.2);
-      let fallback = null;
       for (let tries = 0; tries < 400; tries++) {
-        const t = simulate(die.position, die.quaternion, aimX, aimZ);
+        const t = simulate(die.quaternion);
         if (!t || t.value !== n) continue;
-        t.offX = aimX - t.x; t.offZ = aimZ - t.z;
-        const miss = Math.hypot(t.offX, t.offZ);
-        if (miss < 0.8) return t;
-        if (!fallback || miss < fallback.miss) { t.miss = miss; fallback = t; }
-        if (tries > 80 && fallback) break;
+        if (Math.abs(t.x) > 4 || t.z > -3.5 || t.z < -10) continue;   // a throw up the table: not sideways, stalled, or from too far off
+        t.offX = rnd(-0.25, 0.25) - t.x;                  // slide the whole throw so it ends in the middle
+        t.offZ = rnd(-0.2, 0.2) - t.z;
+        return t;
       }
-      return fallback;
+      return null;
     }
 
     // ----- What the die is doing right now -----
     let mode = 'rest';      // 'hover' in the hand, 'roll' on its way, 'rest' on the table
     let looping = false;
-    let throwing = null;    // { t0, path, done }
+    let throwing = null;    // { t0, path, done, from }
     let last = 0;
     const qa = new THREE.Quaternion(), qb = new THREE.Quaternion();
     const hoverAxis = new THREE.Vector3(0.45, 1, 0.3).normalize();
@@ -735,16 +732,25 @@ connect();
         die.position.z += (0 - die.position.z) * Math.min(1, dt * 4);
         die.quaternion.premultiply(hoverTurn.setFromAxisAngle(hoverAxis, dt * 0.9)).normalize();
       } else if (mode === 'roll' && throwing) {
-        const path = throwing.path, f = Math.min((now - throwing.t0) / 1000 / STEP, path.count - 1);
-        const i = Math.floor(f), j = Math.min(i + 1, path.count - 1), a = f - i, F = path.frames;
-        const drift = smooth(f / (path.count - 1));   // eases the die the last little way to the middle
-        die.position.set(
-          F[i * 7] + (F[j * 7] - F[i * 7]) * a + path.offX * drift,
-          F[i * 7 + 1] + (F[j * 7 + 1] - F[i * 7 + 1]) * a,
-          F[i * 7 + 2] + (F[j * 7 + 2] - F[i * 7 + 2]) * a + path.offZ * drift);
-        qa.set(F[i * 7 + 3], F[i * 7 + 4], F[i * 7 + 5], F[i * 7 + 6]);
-        qb.set(F[j * 7 + 3], F[j * 7 + 4], F[j * 7 + 5], F[j * 7 + 6]);
-        die.quaternion.copy(qa).slerp(qb, a);
+        const path = throwing.path, t = (now - throwing.t0) / 1000;
+        const f = Math.min(Math.max(0, t - WINDUP) / STEP, path.count - 1);
+        if (t < WINDUP) {
+          // Snatched up off the table and drawn back to the hand.
+          const e = smooth(t / WINDUP), from = throwing.from;
+          die.position.set(
+            from.x + (path.offX - from.x) * e,
+            from.y + (HAND - from.y) * e + Math.sin(e * Math.PI) * 0.6,
+            from.z + (path.offZ - from.z) * e);
+        } else {
+          const i = Math.floor(f), j = Math.min(i + 1, path.count - 1), a = f - i, F = path.frames;
+          die.position.set(
+            F[i * 7] + (F[j * 7] - F[i * 7]) * a + path.offX,
+            F[i * 7 + 1] + (F[j * 7 + 1] - F[i * 7 + 1]) * a,
+            F[i * 7 + 2] + (F[j * 7 + 2] - F[i * 7 + 2]) * a + path.offZ);
+          qa.set(F[i * 7 + 3], F[i * 7 + 4], F[i * 7 + 5], F[i * 7 + 6]);
+          qb.set(F[j * 7 + 3], F[j * 7 + 4], F[j * 7 + 5], F[j * 7 + 6]);
+          die.quaternion.copy(qa).slerp(qb, a);
+        }
         if (f >= path.count - 1) {
           const done = throwing.done;
           throwing = null;
@@ -774,7 +780,7 @@ connect();
         if (still.matches) { place(n); done(); return; }
         const path = findThrow(n);
         if (!path) { place(n); done(); return; }
-        throwing = { t0: performance.now(), path: path, done: done };
+        throwing = { t0: performance.now(), path: path, done: done, from: die.position.clone() };
         mode = 'roll';
         run();
       },
