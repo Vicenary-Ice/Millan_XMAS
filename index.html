@@ -3,267 +3,852 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#ece8e1">
+<meta name="theme-color" content="#0b2a1e">
 <title>Gift Dice</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@500;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700&family=Barlow:wght@500&display=swap" rel="stylesheet">
 <style>
   :root {
-    --bg: #ece8e1;
-    --die: #ffffff;
-    --pip: #1d1d1f;
-    --text: #1d1d1f;
-    --muted: #55524c;
-    --red: #c1121f;
-    --green: #157a3c;
-    --die-size: min(68vw, 40vh, 340px);
+    /* One world: a red die on a green felt table on Christmas Eve. */
+    --felt-lit: #20634a;
+    --felt: #0f3c2a;
+    --felt-dark: #06211a;
+    --ink: #f7f2e6;
+    --muted: #a8c4b4;
+    --red: #ff7d75;
+    --green: #96f0bb;
+    --gold: #f4cc6e;
+    --display: "Barlow Condensed", "Arial Narrow", Impact, sans-serif;
+    --body: "Barlow", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --s: clamp(150px, 46vmin, 240px);   /* the die's size on screen */
+    color-scheme: dark;
   }
 
   * { box-sizing: border-box; }
-
   html, body { height: 100%; margin: 0; }
 
   body {
-    background: var(--bg);
-    color: var(--text);
-    font-family: "Rubik", system-ui, -apple-system, "Segoe UI", sans-serif;
-    -webkit-tap-highlight-color: transparent;
-    -webkit-user-select: none;
-    user-select: none;
-  }
-
-  main {
-    min-height: 100vh;
-    min-height: 100dvh;
     display: flex;
     flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: clamp(28px, 5vh, 56px);
-    padding: max(24px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom));
+    background: var(--felt-dark);
+    color: var(--ink);
+    font-family: var(--body);
+    font-weight: 500;
+    -webkit-text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+    overflow-x: hidden;
   }
 
-  /* ---------- Die ---------- */
-  .die {
-    width: var(--die-size);
-    height: var(--die-size);
-    position: relative;
-    padding: 0;
-    border: 0;
-    border-radius: 18%;
-    background: var(--die);
-    box-shadow:
-      inset 0 -6px 0 rgba(0, 0, 0, 0.06),
-      0 2px 3px rgba(0, 0, 0, 0.08),
-      0 14px 30px rgba(0, 0, 0, 0.14);
-    display: block;
-    cursor: pointer;
-    touch-action: manipulation;
-    flex-shrink: 0;
+  /* The table: a pool of warm light on felt, with a little grain. */
+  .felt {
+    position: fixed; inset: 0; z-index: 0;
+    background:
+      url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 .09 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>"),
+      radial-gradient(120% 75% at 50% 34%, var(--felt-lit) 0%, var(--felt) 46%, var(--felt-dark) 100%);
   }
 
+  #gl { position: fixed; inset: 0; z-index: 1; width: 100%; height: 100%; pointer-events: none; display: none; }
+  body.gl #gl { display: block; }
+
+  /* A string of lights along the top edge. */
+  .lights {
+    position: fixed; top: 0; left: 0; right: 0; z-index: 3; height: 34px; pointer-events: none;
+    padding-top: env(safe-area-inset-top);
+    background:
+      radial-gradient(circle at 22px 17px, #ff6a5c 0 4px, rgba(255, 106, 92, .32) 5px, transparent 14px),
+      radial-gradient(circle at 70px 20px, #ffd978 0 4px, rgba(255, 217, 120, .32) 5px, transparent 14px),
+      radial-gradient(circle at 118px 17px, #7df0a6 0 4px, rgba(125, 240, 166, .28) 5px, transparent 14px),
+      radial-gradient(60px 16px at 46px 4px, transparent 0 96%, rgba(0, 0, 0, .55) 97% 100%, transparent 101%),
+      radial-gradient(60px 16px at 94px 4px, transparent 0 96%, rgba(0, 0, 0, .55) 97% 100%, transparent 101%),
+      radial-gradient(60px 16px at 142px 4px, transparent 0 96%, rgba(0, 0, 0, .55) 97% 100%, transparent 101%);
+    background-size: 144px 34px;
+    background-position: center top;
+    background-repeat: repeat-x;
+  }
+
+  #snow { position: fixed; inset: 0; z-index: 4; width: 100%; height: 100%; pointer-events: none; }
+
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+  main {
+    position: relative; z-index: 2;
+    flex: 1 0 auto;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: clamp(20px, 5vmin, 44px);
+    padding: max(44px, calc(env(safe-area-inset-top) + 40px)) 16px 8px;
+  }
+
+  /* ---------- The die ---------- */
+  .roll {
+    appearance: none; border: 0; background: none; margin: 0;
+    padding: calc(var(--s) * .26);
+    border-radius: 32px;
+    cursor: pointer; touch-action: manipulation;
+    user-select: none; -webkit-user-select: none;
+  }
+  .roll:focus { outline: none; }
+  .roll:focus-visible { outline: 3px solid var(--gold); outline-offset: -8px; }
+
+  /* The stand-in die, drawn with CSS, shown until the 3D die has loaded (or if it can't). */
+  .scene { position: relative; display: block; width: var(--s); height: var(--s); perspective: calc(var(--s) * 4); transition: transform .12s ease-out; }
+  .roll:active .scene { transform: scale(.95); }
+  .roll.sending .scene { animation: shake .45s ease-in-out infinite; }
+  @keyframes shake { 25% { transform: rotate(-6deg); } 75% { transform: rotate(6deg); } }
+  body.gl .scene { visibility: hidden; }
+  .scene::before { content: ""; position: absolute; left: 4%; right: 4%; bottom: -27%; height: 16%; background: radial-gradient(closest-side, rgba(0, 0, 0, .5), transparent); }
+  .cube {
+    --rx: -24deg; --ry: -32deg;
+    position: absolute; inset: 0; transform-style: preserve-3d;
+    transform: translateZ(calc(var(--s) / -2)) rotateX(var(--rx)) rotateY(var(--ry));
+    transition: transform 1.1s cubic-bezier(.17, .67, .24, 1);
+  }
   .face {
-    position: absolute;
-    inset: 15%;
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    grid-template-rows: repeat(3, 1fr);
-    place-items: center;
+    --d: radial-gradient(circle closest-side, #fbf6ec 88%, transparent 100%);
+    position: absolute; inset: 0; border-radius: 14%;
+    background-color: #b8111f; background-repeat: no-repeat; background-size: 21% 21%;
+    box-shadow: inset 0 0 0 1px #8d0b16, inset 0 0 calc(var(--s) * .12) rgba(60, 0, 8, .5);
   }
+  .cube.landed .face { backface-visibility: hidden; }
+  .f1 { transform: translateZ(calc(var(--s) / 2)); background-image: var(--d); background-position: 50% 50%; }
+  .f2 { transform: rotateX(90deg) translateZ(calc(var(--s) / 2)); background-image: var(--d), var(--d); background-position: 82% 18%, 18% 82%; }
+  .f3 { transform: rotateY(90deg) translateZ(calc(var(--s) / 2)); background-image: var(--d), var(--d), var(--d); background-position: 82% 18%, 50% 50%, 18% 82%; }
+  .f4 { transform: rotateY(-90deg) translateZ(calc(var(--s) / 2)); background-image: var(--d), var(--d), var(--d), var(--d); background-position: 18% 18%, 82% 18%, 18% 82%, 82% 82%; }
+  .f5 { transform: rotateX(-90deg) translateZ(calc(var(--s) / 2)); background-image: var(--d), var(--d), var(--d), var(--d), var(--d); background-position: 18% 18%, 82% 18%, 50% 50%, 18% 82%, 82% 82%; }
+  .f6 { transform: rotateY(180deg) translateZ(calc(var(--s) / 2)); background-image: var(--d), var(--d), var(--d), var(--d), var(--d), var(--d); background-position: 18% 18%, 18% 50%, 18% 82%, 82% 18%, 82% 50%, 82% 82%; }
 
-  .die:focus { outline: none; }
-  .die:focus-visible {
-    outline: 4px solid var(--pip);
-    outline-offset: 6px;
+  /* ---------- The rule that pops up ---------- */
+  .result { min-height: 11.5rem; width: 100%; max-width: 30rem; display: flex; flex-direction: column; align-items: center; gap: .6rem; text-align: center; text-shadow: 0 2px 10px rgba(0, 0, 0, .45); }
+  .result.wait > * { visibility: hidden; }
+  .result.pop { animation: pop .38s cubic-bezier(.2, 1.4, .4, 1); }
+  @keyframes pop { from { transform: scale(.55); opacity: 0; } }
+  .name { margin: 0; font-family: var(--display); font-weight: 700; font-size: clamp(2.25rem, 10vw, 4.25rem); line-height: 1; letter-spacing: .01em; text-transform: uppercase; text-wrap: balance; }
+  .name:empty { display: none; }
+  .name.red { color: var(--red); }
+  .name.green { color: var(--green); }
+  .text { margin: 0; max-width: 24ch; font-size: clamp(1.2rem, 4.8vw, 1.6rem); line-height: 1.3; text-wrap: balance; }
+  .text.hint { color: var(--muted); }
+
+  /* ---------- One line that says whether everyone is seeing this die ---------- */
+  .status {
+    position: relative; z-index: 2; flex: none; margin: 0;
+    padding: 0 16px max(16px, env(safe-area-inset-bottom));
+    min-height: 2.6em; box-sizing: content-box;
+    font-size: .9rem; line-height: 1.3; color: var(--muted); text-align: center; text-wrap: balance;
   }
-
-  .pip {
-    display: block;
-    width: calc(var(--die-size) * 0.17);
-    height: calc(var(--die-size) * 0.17);
-    border-radius: 50%;
-    background: var(--pip);
-    box-shadow: inset 0 3px 4px rgba(0, 0, 0, 0.45);
-    opacity: 0;
-  }
-  .pip.on { opacity: 1; }
-
-  .die.rolling { animation: tumble 1000ms cubic-bezier(.25, .7, .35, 1) both; }
-  .die.landed  { animation: land 220ms ease-out; }
-
-  @keyframes tumble {
-    0%   { transform: translate(0, 0) rotate(0deg) scale(1); }
-    15%  { transform: translate(-6%, -10%) rotate(-110deg) scale(.9); }
-    35%  { transform: translate(5%, -4%) rotate(-250deg) scale(.94); }
-    55%  { transform: translate(-3%, -6%) rotate(-330deg) scale(.97); }
-    75%  { transform: translate(2%, -1%) rotate(-370deg) scale(1); }
-    100% { transform: translate(0, 0) rotate(-360deg) scale(1); }
-  }
-
-  @keyframes land {
-    0%   { transform: scale(1.06, .94); }
-    100% { transform: scale(1); }
-  }
-
-  /* ---------- Result ---------- */
-  .result {
-    width: 100%;
-    max-width: 900px;
-    min-height: 9.5em;
-    text-align: center;
-  }
-
-  .prompt {
-    margin: 0;
-    font-size: clamp(1.4rem, 5.5vw, 2.25rem);
-    font-weight: 500;
-    color: var(--muted);
-  }
-
-  .rule-name {
-    margin: 0 0 .35em;
-    font-size: clamp(2rem, 8.6vw, 4.5rem);
-    font-weight: 800;
-    line-height: 1.02;
-    letter-spacing: .01em;
-    text-transform: uppercase;
-    text-wrap: balance;
-  }
-  .rule-name.red   { color: var(--red); }
-  .rule-name.green { color: var(--green); }
-
-  .rule-desc {
-    margin: 0 auto;
-    max-width: 22em;
-    font-size: clamp(1.25rem, 5vw, 2.1rem);
-    font-weight: 500;
-    line-height: 1.25;
-    text-wrap: balance;
-  }
-
-  .pop { animation: pop 320ms cubic-bezier(.2, 1.4, .4, 1) both; }
-
-  @keyframes pop {
-    0%   { opacity: 0; transform: translateY(12px) scale(.9); }
-    100% { opacity: 1; transform: none; }
-  }
+  .status::before { content: ""; display: inline-block; width: .5em; height: .5em; margin-right: .5em; border-radius: 50%; background: var(--muted); vertical-align: .08em; }
+  .status[data-state="live"]::before { background: var(--gold); box-shadow: 0 0 8px var(--gold); }
 
   @media (prefers-reduced-motion: reduce) {
-    .die.rolling, .die.landed, .pop { animation: none; }
+    *, *::before, *::after { animation: none !important; transition: none !important; }
   }
 </style>
 </head>
 <body>
+<div class="felt" aria-hidden="true"></div>
+<canvas id="gl" aria-hidden="true"></canvas>
+<div class="lights" aria-hidden="true"></div>
+<canvas id="snow" aria-hidden="true"></canvas>
+
 <main>
-  <button class="die" id="die" type="button" aria-label="Roll the die" aria-describedby="result">
-    <span class="face">
-      <span class="pip"></span><span class="pip"></span><span class="pip"></span>
-      <span class="pip"></span><span class="pip"></span><span class="pip"></span>
-      <span class="pip"></span><span class="pip"></span><span class="pip"></span>
+  <h1 class="sr">Gift exchange dice game</h1>
+
+  <button class="roll" id="roll" type="button" aria-label="Roll the die">
+    <span class="scene" id="scene">
+      <span class="cube" id="cube">
+        <span class="face f1"></span>
+        <span class="face f2"></span>
+        <span class="face f3"></span>
+        <span class="face f4"></span>
+        <span class="face f5"></span>
+        <span class="face f6"></span>
+      </span>
     </span>
   </button>
 
   <div class="result" id="result" aria-live="polite">
-    <p class="prompt">Tap the die to roll</p>
+    <span class="sr" id="num"></span>
+    <p class="name" id="name"></p>
+    <p class="text hint" id="text">Tap the die to roll</p>
   </div>
 </main>
 
+<p class="status" id="status" data-state="connecting" role="status">Connecting…</p>
+
 <script>
-  const RULES = {
-    1: ["Send Away (Left)",  "Everyone passes their gift to the left"],
-    2: ["Send Away (Right)", "Everyone passes their gift to the right"],
-    3: ["Hustle",            "Swap your gift with any player of your choice"],
-    4: ["Puppet Master",     "Choose two other players and make them swap gifts with each other"],
-    5: ["Snatch",            "Steal any gift from any player"],
-    6: ["Banished",          "Choose someone to put their gift back into the middle"],
-  };
+/* =====================================================================
+   The game: rules, the roll, and keeping every open copy of the page
+   on the same roll.
+   ===================================================================== */
 
-  // Pip cells in a 3x3 grid, numbered 0-8 left-to-right, top-to-bottom.
-  const FACES = {
-    1: [4],
-    2: [0, 8],
-    3: [0, 4, 8],
-    4: [0, 2, 6, 8],
-    5: [0, 2, 4, 6, 8],
-    6: [0, 2, 3, 5, 6, 8],
-  };
+const RULES = {
+  1: { name: 'Send away (left)',  text: 'Everyone passes their gift to the left' },
+  2: { name: 'Send away (right)', text: 'Everyone passes their gift to the right' },
+  3: { name: 'Hustle',            text: 'Swap your gift with any player of your choice' },
+  4: { name: 'Puppet master',     text: 'Choose two other players and make them swap gifts with each other' },
+  5: { name: 'Snatch',            text: 'Steal any gift from any player' },
+  6: { name: 'Banished',          text: 'Choose someone to put their gift back into the middle' },
+};
 
-  const die = document.getElementById("die");
-  const pips = die.querySelectorAll(".pip");
-  const result = document.getElementById("result");
-  let rolling = false;
-  let face = 5;
+const STATUS = {
+  connecting: 'Connecting…',
+  live: 'Live. Everyone with this page open sees each roll.',
+  solo: 'Not synced. Only you see these rolls.',
+  failed: 'That roll didn\u2019t go through. Roll again.',
+};
 
-  // Fair 1-6: rejection sampling on a random byte (252 = 6 * 42) avoids modulo bias.
-  function fairRoll() {
-    const buf = new Uint8Array(1);
-    do { crypto.getRandomValues(buf); } while (buf[0] >= 252);
-    return (buf[0] % 6) + 1;
+const button = document.getElementById('roll');
+const cube = document.getElementById('cube');
+const result = document.getElementById('result');
+const num = document.getElementById('num');
+const nameEl = document.getElementById('name');
+const textEl = document.getElementById('text');
+const statusEl = document.getElementById('status');
+const stillMotion = matchMedia('(prefers-reduced-motion: reduce)');
+
+// ---------- The stand-in die (CSS). The 3D die below takes over once it has loaded. ----------
+
+const CSS_TURN = { 1: [0, 0], 2: [-90, 0], 3: [0, -90], 4: [0, 90], 5: [90, 0], 6: [0, 180] };
+let spinX = 0, spinY = 0;
+
+function cssTurn(n) {
+  cube.style.setProperty('--rx', (CSS_TURN[n][0] + spinX) + 'deg');
+  cube.style.setProperty('--ry', (CSS_TURN[n][1] + spinY) + 'deg');
+}
+
+const cssDie = {
+  play(n, done) {
+    spinX += 360 * (1 + Math.floor(Math.random() * 2));
+    spinY += 360 * (1 + Math.floor(Math.random() * 2));
+    cube.classList.remove('landed');
+    cube.style.transition = '';
+    cssTurn(n);
+    setTimeout(() => { cube.classList.add('landed'); done(); }, stillMotion.matches ? 0 : 1150);
+  },
+  still(n) {
+    cube.style.transition = 'none';
+    cssTurn(n);
+    cube.classList.add('landed');
+    requestAnimationFrame(() => requestAnimationFrame(() => { cube.style.transition = ''; }));
+  },
+  hold(on) { button.classList.toggle('sending', on); },
+};
+
+let view = cssDie;       // whichever die is on screen
+let nextView = null;     // the 3D die, if it finished loading mid-roll
+
+// ---------- The roll on this screen ----------
+
+let current = 0;         // number on screen, 0 before the first roll
+let shownId = '';        // id of the roll on screen or mid-tumble
+let rolling = false;
+let queued = null;       // a roll that arrived while the die was still tumbling
+
+// A fair 1 to 6.
+function d6() {
+  if (!self.crypto || !crypto.getRandomValues) return Math.floor(Math.random() * 6) + 1;
+  const byte = new Uint8Array(1);
+  do { crypto.getRandomValues(byte); } while (byte[0] >= 252);
+  return (byte[0] % 6) + 1;
+}
+
+function newId() {
+  return Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+}
+
+function showRule(n, pop) {
+  current = n;
+  num.textContent = 'Rolled ' + n + '.';
+  nameEl.textContent = RULES[n].name;
+  nameEl.className = 'name ' + (n % 2 ? 'red' : 'green');
+  textEl.textContent = RULES[n].text;
+  textEl.className = 'text';
+  result.classList.remove('wait', 'pop');
+  if (pop) {
+    void result.offsetWidth; // restart the pop
+    result.classList.add('pop');
   }
+}
 
-  function show(n) {
-    face = n;
-    const on = FACES[n];
-    pips.forEach((p, i) => p.classList.toggle("on", on.includes(i)));
-  }
+function swapView() {
+  if (!nextView) return;
+  view = nextView;
+  nextView = null;
+  document.body.classList.add('gl');
+  if (current) view.still(current); else view.hold(true);
+}
 
-  function showRule(n) {
-    const [name, desc] = RULES[n];
-    result.innerHTML = "";
-    const wrap = document.createElement("div");
-    wrap.className = "pop";
-    const h = document.createElement("h1");
-    h.className = "rule-name " + (n % 2 ? "red" : "green");
-    h.textContent = name;
-    const p = document.createElement("p");
-    p.className = "rule-desc";
-    p.textContent = desc;
-    wrap.append(h, p);
-    result.append(wrap);
-  }
+// Called by the 3D die when it is ready to take over from the stand-in.
+window.useDie = function (die) {
+  nextView = die;
+  if (!rolling) swapView();
+};
 
-  function roll() {
-    if (rolling) return;
-    rolling = true;
-    const final = fairRoll();
-
-    result.innerHTML = "";
-    die.classList.remove("landed");
-    void die.offsetWidth; // restart animation
-    die.classList.add("rolling");
-
-    // Flicker through faces, slowing down, landing at ~1000ms.
-    const times = [0, 60, 125, 195, 270, 355, 450, 560, 690, 840];
-    times.forEach(t => setTimeout(() => {
-      let n;
-      do { n = Math.floor(Math.random() * 6) + 1; } while (n === face);
-      show(n);
-    }, t));
-
-    setTimeout(() => {
-      show(final);
-      die.classList.remove("rolling");
-      die.classList.add("landed");
-      showRule(final);
-      rolling = false;
-    }, 1000);
-  }
-
-  die.addEventListener("click", roll);
-
-  document.addEventListener("keydown", e => {
-    if (e.key !== " " && e.key !== "Enter" && e.code !== "Space") return;
-    e.preventDefault();
-    if (!e.repeat) roll();
+// Tumble to n, then pop its rule.
+function play(n, id) {
+  shownId = id;
+  rolling = true;
+  result.classList.add('wait');
+  view.play(n, () => {
+    showRule(n, true);
+    rolling = false;
+    swapView();
+    const next = queued;
+    queued = null;
+    if (next && next.id !== shownId) play(next.n, next.id);
   });
+}
 
-  // Stop a focused button from firing a second roll when Space is released.
-  document.addEventListener("keyup", e => {
-    if (e.key === " " || e.code === "Space") e.preventDefault();
+// Show a roll with no tumble, for someone who opens the page after it happened.
+function showStill(n, id) {
+  shownId = id;
+  view.still(n);
+  showRule(n, false);
+}
+
+// ---------- Sharing the roll ----------
+// Every copy of the page listens on the same channel of two free public message relays
+// (MQTT brokers). A roll is one tiny message: the number, an id, and a timestamp. Each relay
+// keeps the latest message, so someone who opens the page late still sees the current roll.
+// Two relays are used so the game keeps going if one of them is down.
+
+const CHANNEL = 'millan-xmas/gift-dice/k7r2m9x4q1/roll';
+const RELAYS = ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt'];
+const RELAY_LIB = 'https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js';
+const STALE_MS = 3 * 60 * 60 * 1000;   // a roll older than this is last night's game, not this one
+
+const links = [];        // one per relay: { client, ready }
+let lastTs = 0;          // the newest shared roll seen so far orders all the others
+let lastId = '';
+let sending = false;     // a roll of ours is on its way out
+let note = '';           // a short-lived message that overrides the status line
+
+function setStatus() {
+  const state = note || (links.some(l => l.ready) ? 'live' : (statusEl.dataset.gaveUp ? 'solo' : 'connecting'));
+  statusEl.dataset.state = state;
+  statusEl.textContent = STATUS[state];
+}
+
+// What arrives is not trusted: accept only a whole number 1 to 6, a short id and a sane time.
+function readRoll(raw) {
+  let d;
+  try { d = JSON.parse(typeof raw === 'string' ? raw : new TextDecoder().decode(raw)); } catch (e) { return null; }
+  if (!d || !Number.isInteger(d.n) || !RULES[d.n]) return null;
+  if (typeof d.id !== 'string' || !d.id || d.id.length > 40) return null;
+  if (!Number.isFinite(d.ts) || d.ts <= 0) return null;
+  return { n: d.n, id: d.id, ts: d.ts };
+}
+
+function isNewer(roll) {
+  return roll.ts > lastTs || (roll.ts === lastTs && roll.id > lastId);
+}
+
+// Take a shared roll. Everyone applies the same "newest wins" order, so every screen ends on the same roll.
+function take(roll, fromBefore) {
+  if (!isNewer(roll)) return;
+  lastTs = roll.ts;
+  lastId = roll.id;
+  if (roll.id === shownId) return;
+  if (fromBefore && !current) {
+    // The page has just opened: show where the game stands, unless that roll is from an old game.
+    if (Date.now() - roll.ts < STALE_MS && !rolling) showStill(roll.n, roll.id);
+    return;
+  }
+  if (rolling) queued = roll;
+  else play(roll.n, roll.id);
+}
+
+function connect() {
+  const lib = document.createElement('script');
+  lib.src = RELAY_LIB;
+  lib.onerror = giveUp;
+  lib.onload = () => {
+    if (!window.mqtt || !window.mqtt.connect) { giveUp(); return; }
+    RELAYS.forEach(url => {
+      const link = { client: null, ready: false };
+      links.push(link);
+      const client = link.client = window.mqtt.connect(url, {
+        clientId: 'gd_' + newId(), clean: true, keepalive: 30, reconnectPeriod: 3000, connectTimeout: 8000,
+      });
+      client.on('connect', () => {
+        client.subscribe(CHANNEL, { qos: 1 }, err => {
+          link.ready = !err;
+          if (link.ready) delete statusEl.dataset.gaveUp;
+          setStatus();
+        });
+      });
+      client.on('close', () => {
+        const wasLive = link.ready;
+        link.ready = false;
+        if (wasLive && !links.some(l => l.ready)) giveUp();   // lost every relay: say so while it reconnects
+        else setStatus();
+      });
+      client.on('error', () => {});
+      client.on('message', (topic, payload, packet) => {
+        const roll = readRoll(payload);
+        if (roll) take(roll, !!(packet && packet.retain));
+      });
+    });
+  };
+  document.head.appendChild(lib);
+  setTimeout(() => { if (!links.some(l => l.ready)) giveUp(); }, 9000);
+}
+
+function giveUp() {
+  statusEl.dataset.gaveUp = '1';   // still retrying in the background; says so until a relay answers
+  setStatus();
+}
+
+function roll() {
+  if (rolling || sending) return;
+  note = '';
+  const n = d6();
+  const id = newId();
+  const open = links.filter(l => l.ready);
+  if (!open.length) { play(n, id); setStatus(); return; }   // not connected: this device only
+
+  // Connected: the die shows a roll only once a relay has it, so no screen shows a roll the others can't see.
+  const shared = { n: n, id: id, ts: Math.max(Date.now(), lastTs + 1) };
+  const message = JSON.stringify(shared);
+  let settled = false, failures = 0;
+  sending = true;
+  view.hold(true);
+  const finish = ok => {
+    if (settled) return;
+    settled = true;
+    clearTimeout(timer);
+    sending = false;
+    if (ok) { take(shared, false); if (shownId !== id) view.hold(false, current); }
+    else { note = 'failed'; view.hold(false, current); }
+    setStatus();
+  };
+  const timer = setTimeout(() => finish(false), 5000);
+  open.forEach(link => {
+    link.client.publish(CHANNEL, message, { qos: 1, retain: true }, err => {
+      if (!err) finish(true);
+      else if (++failures === open.length) finish(false);
+    });
   });
+}
 
-  show(face);
+button.addEventListener('click', roll);
+
+// Space or Enter rolls from anywhere on the page (handy on a laptop or a TV).
+document.addEventListener('keydown', e => {
+  if (e.key !== ' ' && e.key !== 'Enter') return;
+  if (e.target === button || e.repeat) return;   // the button handles its own keys
+  e.preventDefault();
+  roll();
+});
+
+connect();
+</script>
+
+<script>
+/* =====================================================================
+   The 3D die: a real rounded cube, lit and shadowed, thrown with real
+   physics. If this script or WebGL can't run, the stand-in die stays.
+   ===================================================================== */
+(async () => {
+  let THREE, CANNON;
+  try {
+    [THREE, CANNON] = await Promise.all([
+      import('https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js'),
+      import('https://cdn.jsdelivr.net/npm/cannon-es@0.20.0/dist/cannon-es.js'),
+    ]);
+  } catch (e) { return; }
+
+  try {
+    const still = matchMedia('(prefers-reduced-motion: reduce)');
+    const canvas = document.getElementById('gl');
+    const spot = document.getElementById('scene');   // where on the page the die sits
+
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.0;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+    const scene = new THREE.Scene();
+    const FOV = 34, ELEVATION = 54 * Math.PI / 180;
+    const camera = new THREE.PerspectiveCamera(FOV, 1, 0.5, 200);
+
+    // ----- Light -----
+    // What the glossy faces reflect: a dim room, a big soft lamp overhead, a warm window,
+    // and a scatter of tiny warm bulbs that show up as fairy-light glints on the die.
+    const room = new THREE.Scene();
+    room.add(new THREE.Mesh(new THREE.BoxGeometry(40, 40, 40), new THREE.MeshBasicMaterial({ color: 0x14241c, side: THREE.BackSide })));
+    const lamp = (w, h, x, y, z, color, power) => {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(power), side: THREE.DoubleSide }));
+      m.position.set(x, y, z);
+      m.lookAt(0, 0, 0);
+      room.add(m);
+    };
+    lamp(14, 14, 0, 18, 2, 0xfff2dc, 5);
+    lamp(6, 12, -18, 6, 8, 0xffdcae, 6);
+    lamp(5, 10, 18, 5, -6, 0xcfe6ff, 2.2);
+    const bulbs = [0xff5a4a, 0xffd36a, 0x6cf09a, 0xffe9c4];
+    for (let i = 0; i < 18; i++) {
+      const a = (i / 18) * Math.PI * 2 + 0.3;
+      lamp(0.9, 0.9, Math.cos(a) * 17, 3 + (i % 3) * 2.2, Math.sin(a) * 17, bulbs[i % 4], 40);
+    }
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    scene.environment = pmrem.fromScene(room, 0.02).texture;
+    pmrem.dispose();
+
+    const key = new THREE.DirectionalLight(0xfff0d8, 2.1);
+    key.position.set(-6, 13, 7);
+    key.castShadow = true;
+    key.shadow.mapSize.set(1024, 1024);
+    Object.assign(key.shadow.camera, { left: -8, right: 8, top: 8, bottom: -8, near: 1, far: 40 });
+    key.shadow.bias = -0.0004;
+    key.shadow.normalBias = 0.03;
+    scene.add(key);
+    scene.add(new THREE.HemisphereLight(0xfff4e2, 0x15402c, 0.5));
+
+    // The table draws nothing but the die's shadow; the felt is the page behind the canvas.
+    const table = new THREE.Mesh(new THREE.PlaneGeometry(120, 120), new THREE.ShadowMaterial({ opacity: 0.5 }));
+    table.rotation.x = -Math.PI / 2;
+    table.receiveShadow = true;
+    scene.add(table);
+
+    // A soft pool of shade right under the die, which the sharper cast shadow sits on. It fades as the die lifts.
+    const shade = document.createElement('canvas'); shade.width = shade.height = 128;
+    const sg = shade.getContext('2d');
+    const pool = sg.createRadialGradient(64, 64, 0, 64, 64, 64);
+    pool.addColorStop(0, 'rgba(0, 0, 0, .7)'); pool.addColorStop(0.45, 'rgba(0, 0, 0, .42)'); pool.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    sg.fillStyle = pool; sg.fillRect(0, 0, 128, 128);
+    const contact = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 4.4), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(shade), transparent: true, depthWrite: false, toneMapped: false }));
+    contact.rotation.x = -Math.PI / 2;
+    contact.position.y = 0.01;
+    scene.add(contact);
+
+    // ----- The die -----
+    const HALF = 1, RADIUS = 0.2;
+    const VALUES = [3, 4, 1, 6, 2, 5];   // on +x, -x, +y, -y, +z, -z: opposite faces add up to 7
+    const NORMALS = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]].map(v => new THREE.Vector3(v[0], v[1], v[2]));
+    const UP = new THREE.Vector3(0, 1, 0);
+
+    // A cube with rounded edges and corners: a box whose surface is pushed out to a fixed
+    // distance from a smaller inner box. Extra rings of vertices go where the surface curves.
+    function roundedCube() {
+      const BAND = 7, FLAT = 2, N = BAND * 2 + FLAT, inner = HALF - RADIUS;
+      const ring = [];
+      for (let i = 0; i <= N; i++) {
+        if (i <= BAND) ring.push(-inner - RADIUS * Math.tan((1 - i / BAND) * Math.PI / 4));
+        else if (i >= BAND + FLAT) ring.push(inner + RADIUS * Math.tan(((i - BAND - FLAT) / BAND) * Math.PI / 4));
+        else ring.push(-inner + ((i - BAND) / FLAT) * 2 * inner);
+      }
+      const geo = new THREE.BoxGeometry(HALF * 2, HALF * 2, HALF * 2, N, N, N);
+      const pos = geo.attributes.position, nor = geo.attributes.normal, uv = geo.attributes.uv;
+      const snap = v => ring[Math.round(((v / HALF) + 1) / 2 * N)];
+      const clamp = v => Math.max(-inner, Math.min(inner, v));
+      const p = new THREE.Vector3(), c = new THREE.Vector3(), d = new THREE.Vector3();
+      for (let i = 0; i < pos.count; i++) {
+        p.set(snap(pos.getX(i)), snap(pos.getY(i)), snap(pos.getZ(i)));
+        const nx = nor.getX(i), ny = nor.getY(i);
+        const u = Math.abs(nx) > 0.5 ? p.z : p.x;
+        const v = Math.abs(ny) > 0.5 ? p.z : p.y;
+        uv.setXY(i, u / (HALF * 2) + 0.5, v / (HALF * 2) + 0.5);
+        c.set(clamp(p.x), clamp(p.y), clamp(p.z));
+        d.subVectors(p, c).normalize();
+        pos.setXYZ(i, c.x + d.x * RADIUS, c.y + d.y * RADIUS, c.z + d.z * RADIUS);
+        nor.setXYZ(i, d.x, d.y, d.z);
+      }
+      return geo;
+    }
+
+    // Each face is painted: Christmas-red body, cream pips, and a height map that dishes the pips in.
+    const A = 0.27, M = 0.5, Z = 0.73;
+    const PIPS = {
+      1: [[M, M]],
+      2: [[A, A], [Z, Z]],
+      3: [[A, A], [M, M], [Z, Z]],
+      4: [[A, A], [Z, A], [A, Z], [Z, Z]],
+      5: [[A, A], [Z, A], [M, M], [A, Z], [Z, Z]],
+      6: [[A, A], [A, M], [A, Z], [Z, A], [Z, M], [Z, Z]],
+    };
+    const anisotropy = renderer.capabilities.getMaxAnisotropy();
+    function faceMaterial(value) {
+      const S = 512, R = S * 0.092;
+      const paint = document.createElement('canvas'); paint.width = paint.height = S;
+      const height = document.createElement('canvas'); height.width = height.height = S;
+      const g = paint.getContext('2d'), h = height.getContext('2d');
+      const body = g.createRadialGradient(S / 2, S / 2, S * 0.1, S / 2, S / 2, S * 0.74);
+      body.addColorStop(0, '#b5101f');
+      body.addColorStop(1, '#8c0a17');
+      g.fillStyle = body; g.fillRect(0, 0, S, S);
+      h.fillStyle = '#ffffff'; h.fillRect(0, 0, S, S);
+      PIPS[value].forEach(([u, v]) => {
+        const x = u * S, y = v * S;
+        g.save();
+        g.shadowColor = 'rgba(45, 0, 8, .75)'; g.shadowBlur = R * 0.45;
+        g.fillStyle = '#7a0b16';
+        g.beginPath(); g.arc(x, y, R * 1.03, 0, Math.PI * 2); g.fill();
+        g.restore();
+        const pip = g.createRadialGradient(x, y, 0, x, y, R);
+        pip.addColorStop(0, '#fffdf7'); pip.addColorStop(0.6, '#f7f1e6'); pip.addColorStop(0.88, '#e2d9ca'); pip.addColorStop(1, '#b9ad9b');
+        g.fillStyle = pip;
+        g.beginPath(); g.arc(x, y, R, 0, Math.PI * 2); g.fill();
+        const dish = h.createRadialGradient(x, y, 0, x, y, R * 1.1);
+        dish.addColorStop(0, '#303030'); dish.addColorStop(0.6, '#5c5c5c'); dish.addColorStop(0.9, '#b8b8b8'); dish.addColorStop(1, '#ffffff');
+        h.fillStyle = dish;
+        h.beginPath(); h.arc(x, y, R * 1.1, 0, Math.PI * 2); h.fill();
+      });
+      const map = new THREE.CanvasTexture(paint);
+      map.colorSpace = THREE.SRGBColorSpace;
+      map.anisotropy = anisotropy;
+      const bump = new THREE.CanvasTexture(height);
+      bump.anisotropy = anisotropy;
+      return new THREE.MeshPhysicalMaterial({
+        map: map, bumpMap: bump, bumpScale: 7,
+        roughness: 0.3, metalness: 0, clearcoat: 0.85, clearcoatRoughness: 0.12, envMapIntensity: 1,
+      });
+    }
+
+    const die = new THREE.Mesh(roundedCube(), VALUES.map(faceMaterial));
+    die.castShadow = true;
+    scene.add(die);
+
+    function upFace(q) {
+      const v = new THREE.Vector3();
+      let best = -2, value = 0;
+      NORMALS.forEach((n, i) => {
+        v.copy(n).applyQuaternion(q);
+        if (v.y > best) { best = v.y; value = VALUES[i]; }
+      });
+      return { value: value, flatness: best };
+    }
+
+    // The die lying flat with n on top, turned a little so three faces show.
+    function restQuaternion(n, yaw) {
+      const q = new THREE.Quaternion().setFromUnitVectors(NORMALS[VALUES.indexOf(n)], UP);
+      return new THREE.Quaternion().setFromAxisAngle(UP, yaw).multiply(q);
+    }
+
+    // ----- Camera: sized and shifted so the die sits where the page left room for it -----
+    function draw() {
+      contact.position.x = die.position.x;
+      contact.position.z = die.position.z;
+      contact.material.opacity = Math.max(0, 1 - (die.position.y - HALF) / 3.2);
+      renderer.render(scene, camera);
+    }
+
+    function layout() {
+      const W = window.innerWidth, H = window.innerHeight;
+      if (!W || !H) return;
+      renderer.setSize(W, H, false);
+      const box = spot.getBoundingClientRect();
+      const facePx = box.width * 0.66;                         // on-screen width of one face
+      const distance = H / (Math.tan(FOV * Math.PI / 360) * facePx);
+      camera.aspect = W / H;
+      camera.position.set(0, HALF + Math.sin(ELEVATION) * distance, Math.cos(ELEVATION) * distance);
+      camera.lookAt(0, HALF, 0);
+      camera.setViewOffset(W, H, W / 2 - (box.left + box.width / 2), H / 2 - (box.top + box.height / 2), W, H);
+      camera.updateProjectionMatrix();
+      draw();
+    }
+    window.addEventListener('resize', layout);
+
+    // ----- The throw: real rigid-body physics, worked out ahead of time, then played back -----
+    // Throws are tried (it takes a few milliseconds each) until one comes to rest with the
+    // wanted number on top and near the middle of the table. Nothing is faked on screen:
+    // what plays is that throw.
+    const STEP = 1 / 120, GRAVITY = 52;
+    const rnd = (a, b) => a + Math.random() * (b - a);
+
+    function simulate(startPos, startQuat, aimX, aimZ) {
+      const world = new CANNON.World({ gravity: new CANNON.Vec3(0, -GRAVITY, 0) });
+      const felt = new CANNON.Material('felt');
+      world.addContactMaterial(new CANNON.ContactMaterial(felt, felt, { friction: 0.32, restitution: 0.42 }));
+      const ground = new CANNON.Body({ mass: 0, shape: new CANNON.Plane(), material: felt });
+      ground.quaternion.setFromEuler(-Math.PI / 2, 0, 0);
+      world.addBody(ground);
+      const body = new CANNON.Body({ mass: 1, shape: new CANNON.Box(new CANNON.Vec3(HALF, HALF, HALF)), material: felt, linearDamping: 0.03, angularDamping: 0.1 });
+      body.position.set(startPos.x, startPos.y, startPos.z);
+      body.quaternion.set(startQuat.x, startQuat.y, startQuat.z, startQuat.w);
+      body.velocity.set((aimX - startPos.x) / 1.2 + rnd(-1.2, 1.2), rnd(15, 18.5), (aimZ - startPos.z) / 1.2 + rnd(-1.2, 1.2));
+      const spin = new THREE.Vector3(rnd(-1, 1), rnd(-0.4, 0.4), rnd(-1, 1)).normalize().multiplyScalar(rnd(10, 17));
+      body.angularVelocity.set(spin.x, spin.y, spin.z);
+      world.addBody(body);
+
+      const frames = [];
+      let calm = 0;
+      for (let i = 0; i < 6 / STEP; i++) {
+        world.step(STEP);
+        const p = body.position, q = body.quaternion;
+        frames.push(p.x, p.y, p.z, q.x, q.y, q.z, q.w);
+        const quiet = body.velocity.lengthSquared() < 0.002 && body.angularVelocity.lengthSquared() < 0.002 && p.y < HALF + 0.02;
+        calm = quiet ? calm + 1 : 0;
+        if (calm > 18) {
+          const end = new THREE.Quaternion(q.x, q.y, q.z, q.w);
+          const top = upFace(end);
+          if (top.flatness < 0.999) return null;
+          return { frames: frames, count: frames.length / 7, value: top.value, x: p.x, z: p.z };
+        }
+      }
+      return null;
+    }
+
+    function findThrow(n) {
+      const aimX = rnd(-0.25, 0.25), aimZ = rnd(-0.2, 0.2);
+      let fallback = null;
+      for (let tries = 0; tries < 400; tries++) {
+        const t = simulate(die.position, die.quaternion, aimX, aimZ);
+        if (!t || t.value !== n) continue;
+        t.offX = aimX - t.x; t.offZ = aimZ - t.z;
+        const miss = Math.hypot(t.offX, t.offZ);
+        if (miss < 0.8) return t;
+        if (!fallback || miss < fallback.miss) { t.miss = miss; fallback = t; }
+        if (tries > 80 && fallback) break;
+      }
+      return fallback;
+    }
+
+    // ----- What the die is doing right now -----
+    let mode = 'rest';      // 'hover' in the hand, 'roll' on its way, 'rest' on the table
+    let looping = false;
+    let throwing = null;    // { t0, path, done }
+    let last = 0;
+    const qa = new THREE.Quaternion(), qb = new THREE.Quaternion();
+    const hoverAxis = new THREE.Vector3(0.45, 1, 0.3).normalize();
+    const hoverTurn = new THREE.Quaternion();
+    const smooth = t => t * t * (3 - 2 * t);
+
+    function place(n) {
+      mode = 'rest';
+      throwing = null;
+      die.position.set(rnd(-0.15, 0.15), HALF, rnd(-0.1, 0.1));
+      die.quaternion.copy(restQuaternion(n, rnd(-0.5, 0.5)));
+      draw();
+    }
+
+    function frame(now) {
+      const dt = Math.min(0.05, (now - last) / 1000 || 0);
+      last = now;
+      if (mode === 'hover') {
+        // Held above the table, turning slowly.
+        die.position.y += (HALF + 1.15 + Math.sin(now / 520) * 0.07 - die.position.y) * Math.min(1, dt * 9);
+        die.position.x += (0 - die.position.x) * Math.min(1, dt * 4);
+        die.position.z += (0 - die.position.z) * Math.min(1, dt * 4);
+        die.quaternion.premultiply(hoverTurn.setFromAxisAngle(hoverAxis, dt * 0.9)).normalize();
+      } else if (mode === 'roll' && throwing) {
+        const path = throwing.path, f = Math.min((now - throwing.t0) / 1000 / STEP, path.count - 1);
+        const i = Math.floor(f), j = Math.min(i + 1, path.count - 1), a = f - i, F = path.frames;
+        const drift = smooth(f / (path.count - 1));   // eases the die the last little way to the middle
+        die.position.set(
+          F[i * 7] + (F[j * 7] - F[i * 7]) * a + path.offX * drift,
+          F[i * 7 + 1] + (F[j * 7 + 1] - F[i * 7 + 1]) * a,
+          F[i * 7 + 2] + (F[j * 7 + 2] - F[i * 7 + 2]) * a + path.offZ * drift);
+        qa.set(F[i * 7 + 3], F[i * 7 + 4], F[i * 7 + 5], F[i * 7 + 6]);
+        qb.set(F[j * 7 + 3], F[j * 7 + 4], F[j * 7 + 5], F[j * 7 + 6]);
+        die.quaternion.copy(qa).slerp(qb, a);
+        if (f >= path.count - 1) {
+          const done = throwing.done;
+          throwing = null;
+          mode = 'rest';
+          draw();
+          looping = false;
+          done();
+          return;
+        }
+      } else {
+        looping = false;
+        return;
+      }
+      draw();
+      requestAnimationFrame(frame);
+    }
+
+    function run() {
+      if (looping) return;
+      looping = true;
+      last = performance.now();
+      requestAnimationFrame(frame);
+    }
+
+    const die3d = {
+      play(n, done) {
+        if (still.matches) { place(n); done(); return; }
+        const path = findThrow(n);
+        if (!path) { place(n); done(); return; }
+        throwing = { t0: performance.now(), path: path, done: done };
+        mode = 'roll';
+        run();
+      },
+      still(n) { place(n); },
+      // Picked up off the table (true), or put back down showing n (false).
+      hold(on, n) {
+        if (on) {
+          if (mode === 'roll') return;
+          mode = 'hover';
+          if (still.matches) {
+            die.position.set(0, HALF + 1.15, 0);
+            die.quaternion.setFromEuler(new THREE.Euler(0.55, 0.65, 0.2));
+            draw();
+          } else run();
+        } else if (mode === 'hover' && n) place(n);
+      },
+    };
+
+    layout();
+    window.useDie(die3d);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(layout);
+  } catch (e) {
+    document.body.classList.remove('gl');   // no WebGL here: the stand-in die carries on
+  }
+})();
+</script>
+
+<script>
+/* Snow, drifting down in front of the table. */
+(() => {
+  const canvas = document.getElementById('snow');
+  const ctx = canvas.getContext && canvas.getContext('2d');
+  if (!ctx) return;
+  const still = matchMedia('(prefers-reduced-motion: reduce)');
+  let W = 0, H = 0, flakes = [], last = 0;
+
+  function size() {
+    const ratio = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth; H = window.innerHeight;
+    canvas.width = W * ratio; canvas.height = H * ratio;
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    const count = Math.round(Math.min(70, Math.max(26, W * H / 16000)));
+    flakes = Array.from({ length: count }, () => ({
+      x: Math.random() * W, y: Math.random() * H,
+      r: 0.8 + Math.random() * 2.2, fall: 14 + Math.random() * 30,
+      sway: 6 + Math.random() * 16, phase: Math.random() * 6.28, alpha: 0.25 + Math.random() * 0.45,
+    }));
+    paint(0);
+  }
+
+  function paint(dt) {
+    ctx.clearRect(0, 0, W, H);
+    for (const f of flakes) {
+      f.y += f.fall * dt;
+      f.phase += dt * 0.8;
+      if (f.y > H + 4) { f.y = -4; f.x = Math.random() * W; }
+      ctx.globalAlpha = f.alpha;
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(f.x + Math.sin(f.phase) * f.sway, f.y, f.r, 0, 6.2832);
+      ctx.fill();
+    }
+  }
+
+  function tick(now) {
+    if (!document.hidden && !still.matches) paint(Math.min(0.05, (now - last) / 1000 || 0));
+    last = now;
+    requestAnimationFrame(tick);
+  }
+
+  window.addEventListener('resize', size);
+  size();
+  requestAnimationFrame(tick);
+})();
 </script>
 </body>
 </html>
