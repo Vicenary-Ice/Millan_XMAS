@@ -235,6 +235,7 @@ const cssDie = {
   hold(on) { button.classList.toggle('sending', on); },
   // The phone moved (see "Shake" below): nudge the die the opposite way, as a loose object would go.
   shake(x, y, z) {
+    countShake(Math.hypot(x, y, z));
     if (stillMotion.matches) return;
     const part = v => Math.max(-1, Math.min(1, v / 25));
     cssScene.style.transform = 'translate(' + (-part(x) * 90) + 'px, ' + (-part(z) * 90) + 'px) rotate(' + (part(x) * 25) + 'deg)';
@@ -408,27 +409,29 @@ function giveUp() {
   setStatus();
 }
 
-function roll() {
-  if (rolling || sending) return;
+// Rolls the die. By tap, or (shaken = true) by a shake, when the loose die is already tumbling.
+// False if a roll is already under way.
+function roll(shaken) {
+  if (rolling || sending) return sending;
   note = '';
   const n = d6();
   const id = newId();
   const open = links.filter(l => l.ready);
-  if (!open.length) { play(n, id); setStatus(); return; }   // not connected: this device only
+  if (!open.length) { play(n, id); setStatus(); return true; }   // not connected: this device only
 
   // Connected: the die shows a roll only once a relay has it, so no screen shows a roll the others can't see.
   const shared = { n: n, id: id, ts: Math.max(Date.now(), lastTs + 1) };
   const message = JSON.stringify(shared);
   let settled = false, failures = 0;
   sending = true;
-  view.hold(true);
+  if (!shaken) view.hold(true);
   const finish = ok => {
     if (settled) return;
     settled = true;
     clearTimeout(timer);
     sending = false;
     if (ok) { take(shared, false); if (shownId !== id) view.hold(false, current); }
-    else { note = 'failed'; view.hold(false, current); }
+    else { note = 'failed'; view.hold(false, current); shakeOver(); }
     setStatus();
   };
   const timer = setTimeout(() => finish(false), 5000);
@@ -440,7 +443,22 @@ function roll() {
   });
 }
 
-button.addEventListener('click', roll);
+button.addEventListener('click', () => roll());
+
+// A proper shake has begun: the old rule goes, as it does when the die is tapped and thrown.
+function shakeBegun() { if (!rolling) result.classList.add('wait'); }
+// It came to nothing: the old rule comes back.
+function shakeOver() { if (!rolling) result.classList.remove('wait'); }
+
+// For a die that isn't thrown around on screen: a firm shake that then stops is a roll.
+const HARD_SHAKE = 8;   // m/s²: well above carrying, passing or putting down a phone
+let firm = 0, firmTimer = 0;
+function countShake(force) {
+  if (force < HARD_SHAKE) return;
+  firm++;
+  clearTimeout(firmTimer);
+  firmTimer = setTimeout(() => { const enough = firm > 8; firm = 0; if (enough) roll(); }, 300);
+}
 
 // Space or Enter rolls from anywhere on the page (handy on a laptop or a TV).
 document.addEventListener('keydown', e => {
@@ -452,8 +470,8 @@ document.addEventListener('keydown', e => {
 
 // ---------- Shake: the die is thrown around by the phone ----------
 // Phones report how they are being moved, and that movement throws the die around the screen.
-// When the shaking stops the die tumbles back to the number it was showing: a shake never
-// changes the number or sends a roll.
+// When a firm shake stops, that is a roll, exactly as if the die had been tapped: a new number,
+// its rule, on everyone's screen. A mere nudge moves the die but rolls nothing.
 // Some phones, iPhones above all, only report movement once the person agrees, and only ask
 // from a tap, so there the question comes up on the first tap.
 
@@ -777,12 +795,15 @@ connect();
     // ----- Shake: the die comes loose and the phone throws it around -----
     // The screen becomes a box with the die loose inside it. The phone's own movement is what
     // pushes the die, so it goes where the shake sends it, hits the edges of the screen, bounces
-    // and tumbles. When the shaking stops, the die takes one last tumble back to the middle.
-    // Those last tumbles are tried until one ends on the number the die was showing.
+    // and tumbles. When the shaking stops, that is a roll: a fair number is drawn, and the die
+    // takes one last tumble back to the middle and lands on it (tumbles are tried until one does).
+    // After a nudge too small to be a roll, it lands on the number it was already showing.
     const PUSH = 42, LIFT = 16, TURN = 0.3;     // how strongly movement pushes, lifts and tips the die
     const WAKE = 3, SLEEP = 2.2, TOP_SPEED = 38;
     const jolt = new THREE.Vector3();           // the phone's latest movement, in table directions, m/s²
     let joltAt = -1e9, vigor = 0, spare = 0;    // vigor: how hard the phone has been shaken just now
+    let firmFor = 0, tumbledAt = 0, counts = false;            // how long it has been shaken firmly, and whether that makes it a roll
+    let waitingSince = 0;                       // when the roll was asked for; the die keeps tumbling until it comes
     let loose = null;                           // the die's body while it is loose
 
     // The part of the table that is on screen, as the inside of the box.
@@ -828,7 +849,9 @@ connect();
     function breakLoose() {
       loose = makeBox(die.position, die.quaternion);
       throwing = null;
-      vigor = spare = 0;
+      vigor = spare = firmFor = waitingSince = 0;
+      counts = false;
+      tumbledAt = performance.now();
       mode = 'shake';
     }
 
@@ -837,6 +860,9 @@ connect();
       const live = now - joltAt < 150, body = loose.body, v = body.velocity, w = body.angularVelocity, p = body.position;
       const ax = live ? jolt.x : 0, ay = live ? jolt.y : 0, az = live ? jolt.z : 0;
       vigor = Math.max(vigor * Math.exp(-dt / 0.14), live ? jolt.length() : 0);
+      if (vigor >= HARD_SHAKE) firmFor += Math.min(200, now - tumbledAt) / 1000;   // real time, so a slow phone counts the same
+      tumbledAt = now;
+      if (!counts && firmFor > 0.5) { counts = true; shakeBegun(); }
       // Seen from inside a moving box, a loose thing is pushed the opposite way to the box.
       const fx = -PUSH * ax, fz = -PUSH * az;
       loose.world.gravity.set(fx, -GRAVITY - LIFT * ay, fz);
@@ -884,7 +910,14 @@ connect();
       return best;
     }
 
-    // The phone is still again: back to the hand if nothing has been rolled, else down on its number.
+    // The phone is still again. A firm shake asks for a roll, which arrives through play().
+    function shakeStopped(now) {
+      if (!counts) { letGo(); return; }
+      waitingSince = now;
+      if (!roll(true)) { shakeOver(); letGo(); }
+    }
+
+    // No roll came of it: back to the hand if nothing has been rolled, else down on its number.
     function letGo() {
       if (!face) { hoverPos.copy(die.position); mode = 'hover'; loose = null; return; }
       const path = findSettle(face);
@@ -949,12 +982,19 @@ connect();
           return;
         }
       } else if (mode === 'shake') {
-        if (!tumble(dt, now)) letGo();
+        const shaking = tumble(dt, now);
+        if (waitingSince) { if (now - waitingSince > 8000) { shakeOver(); letGo(); } }
+        else if (!shaking) shakeStopped(now);
       } else if (mode === 'settle' && throwing) {
         const path = throwing.path, f = Math.min((now - throwing.t0) / 1000 / STEP, path.count - 1);
         const drift = smooth(Math.max(0, f) / (path.count - 1));   // eases it the last little way to the middle
         pose(path, Math.max(0, f), path.offX * drift, path.offZ * drift);
-        if (f >= path.count - 1) { mode = 'rest'; throwing = null; }
+        if (f >= path.count - 1) {
+          const done = throwing.done;
+          mode = 'rest';
+          throwing = null;
+          if (done) { draw(); looping = false; done(); return; }
+        }
       } else {
         draw();
         looping = false;
@@ -974,6 +1014,15 @@ connect();
     const die3d = {
       play(n, done) {
         if (still.matches) { place(n); done(); return; }
+        const landing = loose && findSettle(n);
+        if (landing) {                 // already tumbling from a shake: just come down on n
+          face = n;
+          loose = null;
+          throwing = { t0: performance.now(), path: landing, done: done };
+          mode = 'settle';
+          run();
+          return;
+        }
         const path = findThrow(n);
         if (!path) { place(n); done(); return; }
         face = n;
@@ -996,10 +1045,12 @@ connect();
             draw();
           } else run();
         } else if (mode === 'hover' && n) place(n);
+        else if (mode === 'shake' && waitingSince) letGo();
       },
       // The phone moved: x to the right, y up off the table, z toward the player, in m/s².
       shake(x, y, z) {
-        if (still.matches || mode === 'roll') return;
+        if (still.matches) { countShake(Math.hypot(x, y, z)); return; }
+        if (mode === 'roll' || (throwing && throwing.done)) return;   // a roll under way is left alone
         jolt.set(x, y, z);
         joltAt = performance.now();
         if (mode !== 'shake' && jolt.length() >= WAKE) { breakLoose(); run(); }
