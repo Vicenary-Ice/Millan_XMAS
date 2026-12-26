@@ -254,12 +254,15 @@ let shownId = '';        // id of the roll on screen or mid-tumble
 let rolling = false;
 let queued = null;       // a roll that arrived while the die was still tumbling
 
-// A fair 1 to 6.
-function d6() {
-  if (!self.crypto || !crypto.getRandomValues) return Math.floor(Math.random() * 6) + 1;
-  const byte = new Uint8Array(1);
-  do { crypto.getRandomValues(byte); } while (byte[0] >= 252);
-  return (byte[0] % 6) + 1;
+// The numbers the die lands on, in order, then round again from the start. Edit this list to
+// change them. Everyone shares one place in it, whoever rolls. No number follows itself.
+const PATTERN = [3, 6, 1, 5, 2, 4, 1, 6, 3, 5, 4, 2, 6, 1, 4, 3, 5, 2, 6, 5];
+let step = -1;           // place in the pattern of the latest roll, -1 at the start of a game
+
+function nextStep() {
+  let i = (step + 1) % PATTERN.length;
+  if (PATTERN[i] === current) i = (i + 1) % PATTERN.length;   // never the number already showing
+  return i;
 }
 
 function newId() {
@@ -346,7 +349,7 @@ function readRoll(raw) {
   if (!d || !Number.isInteger(d.n) || !RULES[d.n]) return null;
   if (typeof d.id !== 'string' || !d.id || d.id.length > 40) return null;
   if (!Number.isFinite(d.ts) || d.ts <= 0) return null;
-  return { n: d.n, id: d.id, ts: d.ts };
+  return { n: d.n, id: d.id, ts: d.ts, i: PATTERN[d.i] === d.n ? d.i : null };
 }
 
 function isNewer(roll) {
@@ -358,6 +361,7 @@ function take(roll, fromBefore) {
   if (!isNewer(roll)) return;
   lastTs = roll.ts;
   lastId = roll.id;
+  if (roll.i !== null && Date.now() - roll.ts < STALE_MS) step = roll.i;   // a new game starts the pattern again
   if (roll.id === shownId) return;
   if (fromBefore && !current) {
     // The page has just opened: show where the game stands, unless that roll is from an old game.
@@ -414,13 +418,13 @@ function giveUp() {
 function roll(shaken) {
   if (rolling || sending) return sending;
   note = '';
-  const n = d6();
+  const i = nextStep(), n = PATTERN[i];
   const id = newId();
   const open = links.filter(l => l.ready);
-  if (!open.length) { play(n, id); setStatus(); return true; }   // not connected: this device only
+  if (!open.length) { step = i; play(n, id); setStatus(); return true; }   // not connected: this device only
 
   // Connected: the die shows a roll only once a relay has it, so no screen shows a roll the others can't see.
-  const shared = { n: n, id: id, ts: Math.max(Date.now(), lastTs + 1) };
+  const shared = { n: n, i: i, id: id, ts: Math.max(Date.now(), lastTs + 1) };
   const message = JSON.stringify(shared);
   let settled = false, failures = 0;
   sending = true;
@@ -795,7 +799,7 @@ connect();
     // ----- Shake: the die comes loose and the phone throws it around -----
     // The screen becomes a box with the die loose inside it. The phone's own movement is what
     // pushes the die, so it goes where the shake sends it, hits the edges of the screen, bounces
-    // and tumbles. When the shaking stops, that is a roll: a fair number is drawn, and the die
+    // and tumbles. When the shaking stops, that is a roll: the next number comes up, and the die
     // takes one last tumble back to the middle and lands on it (tumbles are tried until one does).
     // After a nudge too small to be a roll, it lands on the number it was already showing.
     const PUSH = 42, LIFT = 16, TURN = 0.3;     // how strongly movement pushes, lifts and tips the die
