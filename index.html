@@ -209,7 +209,8 @@ const stillMotion = matchMedia('(prefers-reduced-motion: reduce)');
 // ---------- The stand-in die (CSS). The 3D die below takes over once it has loaded. ----------
 
 const CSS_TURN = { 1: [0, 0], 2: [-90, 0], 3: [0, -90], 4: [0, 90], 5: [90, 0], 6: [0, 180] };
-let spinX = 0, spinY = 0;
+const cssScene = document.getElementById('scene');
+let spinX = 0, spinY = 0, cssShakeTimer = 0;
 
 function cssTurn(n) {
   cube.style.setProperty('--rx', (CSS_TURN[n][0] + spinX) + 'deg');
@@ -232,6 +233,14 @@ const cssDie = {
     requestAnimationFrame(() => requestAnimationFrame(() => { cube.style.transition = ''; }));
   },
   hold(on) { button.classList.toggle('sending', on); },
+  // The phone moved (see "Shake" below): nudge the die the opposite way, as a loose object would go.
+  shake(x, y, z) {
+    if (stillMotion.matches) return;
+    const part = v => Math.max(-1, Math.min(1, v / 25));
+    cssScene.style.transform = 'translate(' + (-part(x) * 22) + 'px, ' + (-part(z) * 22) + 'px) rotate(' + (part(x) * 10) + 'deg)';
+    clearTimeout(cssShakeTimer);
+    cssShakeTimer = setTimeout(() => { cssScene.style.transform = ''; }, 160);
+  },
 };
 
 let view = cssDie;       // whichever die is on screen
@@ -440,6 +449,47 @@ document.addEventListener('keydown', e => {
   e.preventDefault();
   roll();
 });
+
+// ---------- Shake: the die rattles when the phone is shaken ----------
+// Phones report how they are being moved. The die on screen is knocked about by that movement
+// and then settles back exactly as it lay: a shake never changes the number or sends a roll.
+// Some phones, iPhones above all, only report movement once the person agrees, and only ask
+// from a tap, so there the question comes up on the first tap.
+
+const pull = { x: 0, y: 0, z: 0 };   // a running estimate of gravity, for phones that only report movement with gravity mixed in
+
+function onMotion(e) {
+  let a = e.acceleration;
+  if (!a || a.x === null || a.x === undefined) {
+    const g = e.accelerationIncludingGravity;
+    if (!g || g.x === null || g.x === undefined) return;
+    pull.x += (g.x - pull.x) * 0.1;
+    pull.y += (g.y - pull.y) * 0.1;
+    pull.z += (g.z - pull.z) * 0.1;
+    a = { x: g.x - pull.x, y: g.y - pull.y, z: g.z - pull.z };
+  }
+  // The phone's own axes, turned to match the page however the phone is held.
+  const turn = ((screen.orientation && screen.orientation.angle) || window.orientation || 0) * Math.PI / 180;
+  const right = a.x * Math.cos(turn) + a.y * Math.sin(turn);
+  const upScreen = -a.x * Math.sin(turn) + a.y * Math.cos(turn);
+  // For the table on screen: right, up off the table (out of the screen), and toward the player (down the screen).
+  view.shake(right, a.z || 0, -upScreen);
+}
+
+if (window.DeviceMotionEvent) {
+  const listen = () => {
+    window.removeEventListener('devicemotion', onMotion);
+    window.addEventListener('devicemotion', onMotion);
+  };
+  listen();   // most phones start reporting straight away
+  if (typeof DeviceMotionEvent.requestPermission === 'function') {
+    const ask = () => {
+      document.removeEventListener('click', ask, true);
+      DeviceMotionEvent.requestPermission().then(answer => { if (answer === 'granted') listen(); }).catch(() => {});
+    };
+    document.addEventListener('click', ask, true);
+  }
+}
 
 connect();
 </script>
@@ -712,13 +762,81 @@ connect();
     const qa = new THREE.Quaternion(), qb = new THREE.Quaternion();
     const hoverAxis = new THREE.Vector3(0.45, 1, 0.3).normalize();
     const hoverTurn = new THREE.Quaternion();
+    const hoverPos = new THREE.Vector3();
     const smooth = t => t * t * (3 - 2 * t);
+
+    // ----- Shake: the die is knocked about when the phone is shaken -----
+    // The die acts like a loose object on the phone: it lags behind each jolt, hops, and rocks
+    // onto its edges, then springs back to exactly where and how it lay. It can never rock far
+    // enough to land on another face, so the number on top stays the rolled number.
+    const home = { p: new THREE.Vector3(0, HALF, 0), q: new THREE.Quaternion() };   // where the die lies when nothing shakes it
+    const jolt = new THREE.Vector3();     // the phone's latest movement, in table directions, m/s²
+    let joltAt = -1e9;
+    const off = new THREE.Vector3(), offV = new THREE.Vector3();   // how far the die is knocked from its spot, and its speed
+    const tip = new THREE.Vector3(), tipV = new THREE.Vector3();   // how far it has rocked over (a small rotation), and its speed
+    const tipQ = new THREE.Quaternion(), tipAxis = new THREE.Vector3(), tipM = new THREE.Matrix4();
+
+    function calm() { off.set(0, 0, 0); offV.set(0, 0, 0); tip.set(0, 0, 0); tipV.set(0, 0, 0); }
+    function rememberHome() { home.p.copy(die.position); home.q.copy(die.quaternion); calm(); }
+
+    // Moves the knocked-about die on by dt. In the hand it swings on a spring in every direction;
+    // on the table it slides on a spring, hops, lands and rocks. Returns how hard the phone is moving.
+    function knock(dt, now, onTable) {
+      let force = now - joltAt < 150 ? jolt.length() : 0;
+      if (force < 1.5) force = 0;                        // the tremor of a hand just holding the phone
+      const ax = force ? jolt.x : 0, ay = force ? jolt.y : 0, az = force ? jolt.z : 0;
+      const steps = Math.max(1, Math.ceil(dt * 120)), h = dt / steps;
+      const drag = force ? 11 : 18, rockDrag = force ? 9 : 16;   // once the phone is still, the die comes to rest quickly
+      for (let i = 0; i < steps; i++) {
+        offV.x += (-180 * off.x - drag * offV.x - 10 * ax) * h;
+        offV.z += (-180 * off.z - drag * offV.z - 10 * az) * h;
+        if (onTable) {
+          offV.y += (-GRAVITY - 8 * ay) * h;
+          if (off.y <= 0 && force > 12) offV.y = Math.max(offV.y, Math.min(7, force * 0.14 * rnd(0.5, 1.2)));   // a hard shake bounces it
+          tipV.z += (-170 * tip.z - rockDrag * tipV.z + 4.5 * ax) * h;
+          tipV.x += (-170 * tip.x - rockDrag * tipV.x - 4.5 * az) * h;
+          tipV.y += (-120 * tip.y - rockDrag * tipV.y) * h;
+          tip.addScaledVector(tipV, h);
+        } else {
+          offV.y += (-180 * off.y - drag * offV.y - 10 * ay) * h;
+        }
+        off.addScaledVector(offV, h);
+        if (onTable && off.y < 0) { off.y = 0; offV.y = offV.y < -2 ? -offV.y * 0.35 : 0; }
+      }
+      if (onTable && force > 12) tipV.y += rnd(-1, 1) * force * 0.06;   // and twists it a little
+      off.x = Math.max(-1.7, Math.min(1.7, off.x));
+      off.z = Math.max(-1.4, Math.min(1.4, off.z));
+      off.y = Math.max(-0.9, Math.min(1.8, off.y));
+      if (tip.length() > 0.6) tip.setLength(0.6);        // well short of the 45 degrees it would take to change face
+      return force;
+    }
+
+    // The die on the table under a shake. False once it has settled back home.
+    function rattle(dt, now) {
+      const force = knock(dt, now, true);
+      const moving = offV.lengthSq() + tipV.lengthSq() + (off.lengthSq() + tip.lengthSq()) * 60;
+      if (!force && moving < 0.004) {
+        calm();
+        die.position.copy(home.p);
+        die.quaternion.copy(home.q);
+        return false;
+      }
+      const angle = tip.length();
+      die.quaternion.copy(home.q);
+      if (angle > 1e-6) die.quaternion.premultiply(tipQ.setFromAxisAngle(tipAxis.copy(tip).divideScalar(angle), angle));
+      // Rocked onto an edge or corner, the die's centre rises, so it never sinks into the table.
+      const e = tipM.makeRotationFromQuaternion(die.quaternion).elements;
+      const rise = HALF * (Math.abs(e[1]) + Math.abs(e[5]) + Math.abs(e[9])) - HALF;
+      die.position.set(home.p.x + off.x, HALF + rise * 0.8 + off.y, home.p.z + off.z);
+      return true;
+    }
 
     function place(n) {
       mode = 'rest';
       throwing = null;
       die.position.set(rnd(-0.15, 0.15), HALF, rnd(-0.1, 0.1));
       die.quaternion.copy(restQuaternion(n, rnd(-0.5, 0.5)));
+      rememberHome();
       draw();
     }
 
@@ -726,11 +844,13 @@ connect();
       const dt = Math.min(0.05, (now - last) / 1000 || 0);
       last = now;
       if (mode === 'hover') {
-        // Held above the table, turning slowly.
-        die.position.y += (HALF + 1.15 + Math.sin(now / 520) * 0.07 - die.position.y) * Math.min(1, dt * 9);
-        die.position.x += (0 - die.position.x) * Math.min(1, dt * 4);
-        die.position.z += (0 - die.position.z) * Math.min(1, dt * 4);
-        die.quaternion.premultiply(hoverTurn.setFromAxisAngle(hoverAxis, dt * 0.9)).normalize();
+        // Held above the table, turning slowly; a shake swings it about and spins it faster.
+        hoverPos.y += (HALF + 1.15 + Math.sin(now / 520) * 0.07 - hoverPos.y) * Math.min(1, dt * 9);
+        hoverPos.x += (0 - hoverPos.x) * Math.min(1, dt * 4);
+        hoverPos.z += (0 - hoverPos.z) * Math.min(1, dt * 4);
+        const force = knock(dt, now, false);
+        die.position.copy(hoverPos).add(off);
+        die.quaternion.premultiply(hoverTurn.setFromAxisAngle(hoverAxis, dt * (0.9 + force * 0.35))).normalize();
       } else if (mode === 'roll' && throwing) {
         const path = throwing.path, t = (now - throwing.t0) / 1000;
         const f = Math.min(Math.max(0, t - WINDUP) / STEP, path.count - 1);
@@ -755,12 +875,16 @@ connect();
           const done = throwing.done;
           throwing = null;
           mode = 'rest';
+          rememberHome();
           draw();
           looping = false;
           done();
           return;
         }
+      } else if (mode === 'rest' && rattle(dt, now)) {
+        // Being shaken on the table; rattle() has moved it.
       } else {
+        draw();
         looping = false;
         return;
       }
@@ -781,6 +905,7 @@ connect();
         const path = findThrow(n);
         if (!path) { place(n); done(); return; }
         throwing = { t0: performance.now(), path: path, done: done, from: die.position.clone() };
+        calm();
         mode = 'roll';
         run();
       },
@@ -789,6 +914,7 @@ connect();
       hold(on, n) {
         if (on) {
           if (mode === 'roll') return;
+          if (mode !== 'hover') { hoverPos.copy(die.position); calm(); }
           mode = 'hover';
           if (still.matches) {
             die.position.set(0, HALF + 1.15, 0);
@@ -796,6 +922,13 @@ connect();
             draw();
           } else run();
         } else if (mode === 'hover' && n) place(n);
+      },
+      // The phone moved: x to the right, y up off the table, z toward the player, in m/s².
+      shake(x, y, z) {
+        if (still.matches || mode === 'roll') return;
+        jolt.set(x, y, z);
+        joltAt = performance.now();
+        if (jolt.length() >= 1.5) run();
       },
     };
 
