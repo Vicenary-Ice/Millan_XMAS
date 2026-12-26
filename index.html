@@ -235,7 +235,7 @@ const cssDie = {
   hold(on) { button.classList.toggle('sending', on); },
   // The phone moved (see "Shake" below): nudge the die the opposite way, as a loose object would go.
   shake(x, y, z) {
-    countShake(Math.hypot(x, y, z));
+    rollAfterShake(Math.hypot(x, y, z));
     if (stillMotion.matches) return;
     const part = v => Math.max(-1, Math.min(1, v / 25));
     cssScene.style.transform = 'translate(' + (-part(x) * 90) + 'px, ' + (-part(z) * 90) + 'px) rotate(' + (part(x) * 25) + 'deg)';
@@ -454,14 +454,24 @@ function shakeBegun() { if (!rolling) result.classList.add('wait'); }
 // It came to nothing: the old rule comes back.
 function shakeOver() { if (!rolling) result.classList.remove('wait'); }
 
-// For a die that isn't thrown around on screen: a firm shake that then stops is a roll.
-const HARD_SHAKE = 8;   // m/s²: well above carrying, passing or putting down a phone
-let firm = 0, firmTimer = 0;
-function countShake(force) {
-  if (force < HARD_SHAKE) return;
-  firm++;
-  clearTimeout(firmTimer);
-  firmTimer = setTimeout(() => { const enough = firm > 8; firm = 0; if (enough) roll(); }, 300);
+// Is this movement a shake? A shake is several strong readings close together; carrying the
+// phone is weaker, and a knock is over in one or two readings.
+const SHAKE = 6;   // m/s²
+let strong = 0, strongAt = 0;
+function isShake(force) {
+  if (force < SHAKE) return false;
+  const now = performance.now();
+  strong = now - strongAt < 200 ? strong + 1 : 1;
+  strongAt = now;
+  return strong >= 4;
+}
+
+// For a die that isn't thrown around on screen: it rolls once the shaking stops.
+let shakeTimer = 0;
+function rollAfterShake(force) {
+  if (!isShake(force)) return;
+  clearTimeout(shakeTimer);
+  shakeTimer = setTimeout(() => roll(), 300);
 }
 
 // Space or Enter rolls from anywhere on the page (handy on a laptop or a TV).
@@ -474,10 +484,10 @@ document.addEventListener('keydown', e => {
 
 // ---------- Shake: the die is thrown around by the phone ----------
 // Phones report how they are being moved, and that movement throws the die around the screen.
-// When a firm shake stops, that is a roll, exactly as if the die had been tapped: a new number,
-// its rule, on everyone's screen. A mere nudge moves the die but rolls nothing.
-// Some phones, iPhones above all, only report movement once the person agrees, and only ask
-// from a tap, so there the question comes up on the first tap.
+// When the shaking stops, that is a roll, exactly as if the die had been tapped: a new number,
+// its rule, on everyone's screen. Every shake that moves the die is a roll.
+// iPhones only report movement once the person agrees, and only let a page ask from a tap. So
+// there one tap, anywhere on the page, turns shaking on; the hint says so until it is done.
 
 // iPhones and iPads report every direction with the opposite sign to other phones.
 const SIGN = window.CSS && CSS.supports && CSS.supports('-webkit-touch-callout', 'none') ? -1 : 1;
@@ -501,18 +511,31 @@ function onMotion(e) {
   view.shake(SIGN * right, SIGN * (a.z || 0), -SIGN * upScreen);
 }
 
+function hint(words) { if (!current) textEl.textContent = words; }
+
 if (window.DeviceMotionEvent) {
   const listen = () => {
     window.removeEventListener('devicemotion', onMotion);
     window.addEventListener('devicemotion', onMotion);
   };
   listen();   // most phones start reporting straight away
-  if (typeof DeviceMotionEvent.requestPermission === 'function') {
-    const ask = () => {
-      document.removeEventListener('click', ask, true);
-      DeviceMotionEvent.requestPermission().then(answer => { if (answer === 'granted') listen(); }).catch(() => {});
-    };
+  const works = () => hint('Shake or tap to roll');
+  window.addEventListener('devicemotion', function first(e) {
+    const a = e.acceleration || e.accelerationIncludingGravity;
+    if (!a || a.x === null || a.x === undefined) return;   // laptops report nothing
+    window.removeEventListener('devicemotion', first);
+    works();
+  });
+  if (SIGN < 0 && typeof DeviceMotionEvent.requestPermission === 'function') {
+    const stop = () => { document.removeEventListener('click', ask, true); document.body.style.cursor = ''; };
+    const request = () => DeviceMotionEvent.requestPermission().then(answer => {
+      if (answer === 'granted') { stop(); listen(); works(); }
+    }).catch(() => {});
+    const ask = () => { stop(); hint('Tap the die to roll'); request(); };
     document.addEventListener('click', ask, true);
+    document.body.style.cursor = 'pointer';   // or an iPhone ignores taps outside the die
+    hint('Tap once to turn on shaking');
+    request();   // no tap needed if they already said yes on this phone
   }
 }
 
@@ -801,12 +824,10 @@ connect();
     // pushes the die, so it goes where the shake sends it, hits the edges of the screen, bounces
     // and tumbles. When the shaking stops, that is a roll: the next number comes up, and the die
     // takes one last tumble back to the middle and lands on it (tumbles are tried until one does).
-    // After a nudge too small to be a roll, it lands on the number it was already showing.
     const PUSH = 42, LIFT = 16, TURN = 0.3;     // how strongly movement pushes, lifts and tips the die
-    const WAKE = 3, SLEEP = 2.2, TOP_SPEED = 38;
+    const SLEEP = 2.2, TOP_SPEED = 38;
     const jolt = new THREE.Vector3();           // the phone's latest movement, in table directions, m/s²
     let joltAt = -1e9, vigor = 0, spare = 0;    // vigor: how hard the phone has been shaken just now
-    let firmFor = 0, tumbledAt = 0, counts = false;            // how long it has been shaken firmly, and whether that makes it a roll
     let waitingSince = 0;                       // when the roll was asked for; the die keeps tumbling until it comes
     let loose = null;                           // the die's body while it is loose
 
@@ -853,9 +874,8 @@ connect();
     function breakLoose() {
       loose = makeBox(die.position, die.quaternion);
       throwing = null;
-      vigor = spare = firmFor = waitingSince = 0;
-      counts = false;
-      tumbledAt = performance.now();
+      vigor = spare = waitingSince = 0;
+      shakeBegun();
       mode = 'shake';
     }
 
@@ -864,9 +884,6 @@ connect();
       const live = now - joltAt < 150, body = loose.body, v = body.velocity, w = body.angularVelocity, p = body.position;
       const ax = live ? jolt.x : 0, ay = live ? jolt.y : 0, az = live ? jolt.z : 0;
       vigor = Math.max(vigor * Math.exp(-dt / 0.14), live ? jolt.length() : 0);
-      if (vigor >= HARD_SHAKE) firmFor += Math.min(200, now - tumbledAt) / 1000;   // real time, so a slow phone counts the same
-      tumbledAt = now;
-      if (!counts && firmFor > 0.5) { counts = true; shakeBegun(); }
       // Seen from inside a moving box, a loose thing is pushed the opposite way to the box.
       const fx = -PUSH * ax, fz = -PUSH * az;
       loose.world.gravity.set(fx, -GRAVITY - LIFT * ay, fz);
@@ -914,9 +931,8 @@ connect();
       return best;
     }
 
-    // The phone is still again. A firm shake asks for a roll, which arrives through play().
+    // The phone is still again. Ask for a roll, which arrives through play().
     function shakeStopped(now) {
-      if (!counts) { letGo(); return; }
       waitingSince = now;
       if (!roll(true)) { shakeOver(); letGo(); }
     }
@@ -1053,11 +1069,11 @@ connect();
       },
       // The phone moved: x to the right, y up off the table, z toward the player, in m/s².
       shake(x, y, z) {
-        if (still.matches) { countShake(Math.hypot(x, y, z)); return; }
+        if (still.matches) { rollAfterShake(Math.hypot(x, y, z)); return; }
         if (mode === 'roll' || (throwing && throwing.done)) return;   // a roll under way is left alone
         jolt.set(x, y, z);
         joltAt = performance.now();
-        if (mode !== 'shake' && jolt.length() >= WAKE) { breakLoose(); run(); }
+        if (mode !== 'shake' && isShake(jolt.length())) { breakLoose(); run(); }
       },
     };
 
